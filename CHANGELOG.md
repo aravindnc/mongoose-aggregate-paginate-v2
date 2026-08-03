@@ -2,9 +2,10 @@
 
 ## v1.1.5
 
-[Unreleased]
+[2026-08-03]
 
-- Fixed `$lookup` operator and other field-adding aggregation stages not working correctly when used without prepagination. The fix ensures that stages like `$lookup`, `$unwind`, `$group`, `$project`, and `$addFields` are executed within the facet docs branch, while filtering stages like `$match` are optimized by being moved before the facet for better performance.
+- Fixed `$lookup` operator and other field-adding aggregation stages not working correctly when used without prepagination (#73).
+- Optimized document counting by using only pre-placeholder stages for count pipeline when `PREPAGINATION_PLACEHOLDER` is set (#75).
 
 ## v1.1.4
 
