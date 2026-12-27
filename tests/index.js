@@ -548,6 +548,108 @@ describe("mongoose-paginate", function () {
     });
   });
 
+  describe("stage order", function () {
+    // Every pipeline has to return the same documents and total as a plain aggregation
+    const lookupProducts = {
+      $lookup: {
+        from: "products",
+        localField: "_id",
+        foreignField: "book",
+        as: "products",
+      },
+    };
+    const addNumber = {
+      $addFields: {
+        number: { $toInt: { $arrayElemAt: [{ $split: ["$title", "#"] }, 1] } },
+      },
+    };
+    const groupByLastDigit = {
+      $group: { _id: { $mod: ["$number", 10] }, numbers: { $sum: "$number" } },
+    };
+
+    const pipelines = {
+      "$match after $lookup": [
+        lookupProducts,
+        { $match: { products: { $ne: [] } } },
+        { $sort: { date: 1 } },
+      ],
+      "$match after $addFields": [
+        addNumber,
+        { $match: { number: { $gt: 75 } } },
+        { $sort: { number: 1 } },
+      ],
+      "$match after $project": [
+        { $project: { name: "$title" } },
+        { $match: { name: /#1/ } },
+        { $sort: { name: 1 } },
+      ],
+      "$match after $group": [
+        addNumber,
+        groupByLastDigit,
+        { $match: { numbers: { $gt: 500 } } },
+        { $sort: { _id: 1 } },
+      ],
+      "$match after $limit": [
+        { $sort: { date: 1 } },
+        { $limit: 15 },
+        { $match: { title: /#1/ } },
+      ],
+      $group: [addNumber, groupByLastDigit, { $sort: { _id: 1 } }],
+      $unwind: [
+        lookupProducts,
+        { $unwind: "$products" },
+        { $sort: { "products.price": 1, "products.name": 1 } },
+      ],
+      $limit: [{ $sort: { date: 1 } }, { $limit: 25 }],
+    };
+
+    for (const [name, pipeline] of Object.entries(pipelines)) {
+      it(`should return the right documents and total with ${name}`, async function () {
+        const expected = await Book.aggregate(pipeline);
+        expect(expected).to.not.have.length(0);
+
+        const result = await Book.aggregatePaginate(pipeline, {
+          page: 2,
+          limit: 4,
+        });
+
+        expect(result.totalDocs).to.equal(expected.length);
+        expect(result.docs).to.deep.equal(expected.slice(4, 8));
+      });
+    }
+
+    it("should only run the last count-preserving stages in the docs branch", async function () {
+      const match = { $match: { title: /Book/ } };
+      const sort = { $sort: { date: 1 } };
+      let executed;
+      const aggregate = Book.aggregate;
+      Book.aggregate = function () {
+        executed = aggregate.apply(this, arguments);
+        return executed;
+      };
+
+      try {
+        await Book.aggregatePaginate([addNumber, match, sort, lookupProducts], {
+          page: 1,
+          limit: 5,
+        });
+      } finally {
+        Book.aggregate = aggregate;
+      }
+
+      expect(executed.pipeline()).to.deep.equal([
+        addNumber,
+        match,
+        {
+          $facet: {
+            docs: [sort, lookupProducts, { $skip: 0 }, { $limit: 5 }],
+            count: [{ $count: "count" }],
+          },
+        },
+      ]);
+    });
+  });
+
   after(async function () {
     await mongoose.connection.db.dropDatabase();
   });
