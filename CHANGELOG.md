@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.6
+
+[2026-12-31]
+
+- Fixed pipeline stage order when using `$facet` without prepagination so `$match` runs in order after field-adding stages (e.g. `$lookup`, `$addFields`, `$project`, `$group`) and `totalDocs` is counted after stages like `$group`, `$unwind`, and `$limit` (#78, fixes #77).
+
 ## v1.1.5
 
 [2026-08-03]
